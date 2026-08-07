@@ -1,0 +1,9 @@
+{
+  "name": "@tiktokcontrol/douyin-provider",
+  "version": "0.1.0",
+  "private": true,
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@tiktokcontrol/contracts": "workspace:*"
+  }
+}

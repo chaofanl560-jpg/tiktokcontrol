@@ -1,0 +1,14 @@
+import { useEffect, useState } from "react";
+import { Badge, Descriptions, Table, Tabs, Tag, Typography } from "antd";
+import type { AuditEntry, JobSummary } from "@tiktokcontrol/contracts";
+import { api } from "../api";
+import PageHeader from "../components/PageHeader";
+import { formatDate } from "../format";
+
+export default function SystemPage() {
+  const [jobs, setJobs] = useState<JobSummary[]>([]);
+  const [audits, setAudits] = useState<AuditEntry[]>([]);
+  const [health, setHealth] = useState<{ status: string; mode: string; time: string }>();
+  useEffect(() => { void Promise.all([api.jobs().then(setJobs), api.audits().then(setAudits), api.health().then(setHealth)]); }, []);
+  return <div><PageHeader title="系统状态" description="查看接入模式、后台任务和关键操作记录。" /><section className="content-panel system-summary"><Descriptions column={{ xs: 1, sm: 2, md: 3 }} items={[{ key: "api", label: "API服务", children: <Badge status={health?.status === "ok" ? "success" : "error"} text={health?.status === "ok" ? "运行正常" : "不可用"} /> }, { key: "mode", label: "抖音接入", children: <Tag color="blue">{health?.mode?.toUpperCase() ?? "--"}</Tag> }, { key: "database", label: "数据存储", children: "内存模拟数据（PostgreSQL结构已预留）" }]} /></section><section className="content-panel system-tabs"><Tabs items={[{ key: "jobs", label: "后台任务", children: <Table rowKey="id" dataSource={jobs} pagination={false} scroll={{ x: 760 }} columns={[{ title: "任务", dataIndex: "type", key: "type" }, { title: "账号", dataIndex: "accountName", key: "accountName", render: (value) => value ?? "全局" }, { title: "状态", dataIndex: "status", key: "status", render: (value) => <Tag color={{ succeeded: "green", running: "blue", retrying: "gold", failed: "red", pending: "default" }[value as string]}>{({ succeeded: "成功", running: "执行中", retrying: "重试中", failed: "失败", pending: "等待中" } as Record<string, string>)[value]}</Tag> }, { title: "尝试", dataIndex: "attempts", key: "attempts", align: "right" }, { title: "最近执行", dataIndex: "lastRunAt", key: "lastRunAt", render: formatDate }, { title: "下次执行", dataIndex: "nextRunAt", key: "nextRunAt", render: formatDate }, { title: "说明", dataIndex: "lastError", key: "lastError", render: (value) => value ? <Typography.Text type="warning">{value}</Typography.Text> : "--" }]} /> }, { key: "audit", label: "操作日志", children: <Table rowKey="id" dataSource={audits} pagination={false} scroll={{ x: 700 }} columns={[{ title: "操作人", dataIndex: "actorName", key: "actorName" }, { title: "操作", dataIndex: "action", key: "action" }, { title: "对象", dataIndex: "target", key: "target" }, { title: "结果", dataIndex: "result", key: "result", render: (value) => <Tag color={value === "success" ? "green" : "red"}>{value === "success" ? "成功" : "失败"}</Tag> }, { title: "时间", dataIndex: "createdAt", key: "createdAt", render: formatDate }]} /> }]} /></section></div>;
+}
