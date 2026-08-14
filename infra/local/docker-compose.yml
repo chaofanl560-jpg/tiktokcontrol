@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: tiktokcontrol
       POSTGRES_USER: tiktokcontrol
-      POSTGRES_PASSWORD: tiktokcontrol
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tiktokcontrol}
     ports:
       - "5432:5432"
     volumes:
@@ -16,6 +16,49 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    profiles: ["app"]
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+    image: tiktokcontrol-api:latest
+    container_name: tiktokcontrol-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: "3000"
+      NODE_ENV: production
+      DATABASE_URL: postgresql://tiktokcontrol:${POSTGRES_PASSWORD:-tiktokcontrol}@postgres:5432/tiktokcontrol?schema=public
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:8080}
+      DOUYIN_MODE: ${DOUYIN_MODE:-mock}
+      DOUYIN_CLIENT_KEY: ${DOUYIN_CLIENT_KEY:-}
+      DOUYIN_CLIENT_SECRET: ${DOUYIN_CLIENT_SECRET:-}
+      DOUYIN_REDIRECT_URI: ${DOUYIN_REDIRECT_URI:-http://localhost:8080/api/douyin/oauth/callback}
+      DOUYIN_WEBHOOK_URL: ${DOUYIN_WEBHOOK_URL:-}
+      DOUYIN_REQUESTED_SCOPES: ${DOUYIN_REQUESTED_SCOPES:-user_info,video.list,video.data,video.comment}
+      DOUYIN_TOKEN_ENCRYPTION_KEY: ${DOUYIN_TOKEN_ENCRYPTION_KEY:-}
+      DEV_ADMIN_USERNAME: ${DEV_ADMIN_USERNAME:-admin}
+      DEV_ADMIN_PASSWORD: ${DEV_ADMIN_PASSWORD:-admin123}
+      SESSION_SECRET: ${SESSION_SECRET:-replace-with-a-long-random-value}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "3000:3000"
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    image: tiktokcontrol-web:latest
+    container_name: tiktokcontrol-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
 
 volumes:
   tiktokcontrol_postgres:

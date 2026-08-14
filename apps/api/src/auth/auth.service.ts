@@ -7,16 +7,42 @@ interface StoredSession extends UserSession {
   expiresAt: number;
 }
 
+interface FailedAttempt {
+  count: number;
+  windowStartedAt: number;
+  lockedUntil: number;
+}
+
+const MAX_FAILED_ATTEMPTS = 5;
+const FAILED_WINDOW_MS = 5 * 60 * 1000;
+const LOCK_MS = 5 * 60 * 1000;
+
 @Injectable()
 export class AuthService {
   private readonly sessions = new Map<string, StoredSession>();
+  private readonly failedAttempts = new Map<string, FailedAttempt>();
 
-  login(username: string, password: string): { session: UserSession; token: string } | null {
+  login(username: string, password: string): { session: UserSession; token: string } | { locked: true } | null {
+    const attempt = this.failedAttempts.get(username);
+    if (attempt && attempt.lockedUntil > Date.now()) {
+      return { locked: true };
+    }
+
     const expectedUsername = process.env.DEV_ADMIN_USERNAME ?? "admin";
     const expectedPassword = process.env.DEV_ADMIN_PASSWORD ?? "admin123";
     if (username !== expectedUsername || password !== expectedPassword) {
+      const now = Date.now();
+      const current = attempt && now - attempt.windowStartedAt < FAILED_WINDOW_MS
+        ? attempt
+        : { count: 0, windowStartedAt: now, lockedUntil: 0 };
+      current.count += 1;
+      if (current.count >= MAX_FAILED_ATTEMPTS) {
+        current.lockedUntil = now + LOCK_MS;
+      }
+      this.failedAttempts.set(username, current);
       return null;
     }
+    this.failedAttempts.delete(username);
 
     const token = `${randomUUID()}-${randomBytes(12).toString("hex")}`;
     const session: StoredSession = {

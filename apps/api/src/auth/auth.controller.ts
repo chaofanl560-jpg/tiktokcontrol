@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { AuthService } from "./auth.service";
 
 const COOKIE_NAME = "tc_session";
+const COOKIE_SECURE = process.env.COOKIE_SECURE === "true";
 
 function tokenFrom(request: Request) {
   return request.cookies?.[COOKIE_NAME] as string | undefined;
@@ -22,10 +23,13 @@ export class AuthController {
     if (!result) {
       return { ok: false, code: "INVALID_CREDENTIALS", message: "账号或密码不正确" };
     }
+    if ("locked" in result) {
+      return { ok: false, code: "LOGIN_LOCKED", message: "失败次数过多，请 5 分钟后重试" };
+    }
     response.cookie(COOKIE_NAME, result.token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
+      secure: COOKIE_SECURE,
       maxAge: 1000 * 60 * 60 * 12,
       path: "/",
     });

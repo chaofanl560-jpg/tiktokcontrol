@@ -53,12 +53,14 @@ flowchart LR
 - React Router 管理页面路由
 - Vite 将 `/api` 代理到 `http://localhost:3000`
 - 900px 以下切换为移动导航和紧凑布局
+- Dockerfile 构建静态产物后由 nginx 托管，`/api` 反向代理到 API 容器
 
 ### 服务端
 
 - NestJS 11 + TypeScript
 - REST API，统一使用 `/api` 前缀
 - HttpOnly Cookie 会话
+- Dockerfile 内完成 `pnpm install`、`prisma generate`、`nest build`，容器启动时自动执行 `prisma migrate deploy`（Mock 模式无数据库时自动跳过）
 - 抖音能力按账号保存，不根据系统全局配置猜测
 - `DouyinProvider` 抽象官方平台调用，业务层不直接依赖某一个 SDK
 - 后续通过 Prisma 接入 PostgreSQL
@@ -180,6 +182,41 @@ docker compose -f infra/local/docker-compose.yml stop
 
 `docker compose down` 会删除容器和网络，但默认仍保留命名数据卷。不要执行 `down -v`，除非明确要删除本地数据库数据。
 
+## 本地 Docker 一体化部署
+
+仓库已提供 API 与管理端的 Dockerfile，可以连同 PostgreSQL 一起在本机构建镜像，后续迁移服务器时只需把仓库和镜像带过去重新 `up`。
+
+```powershell
+# 构建并启动数据库 + API + 管理端
+docker compose -f infra/local/docker-compose.yml --profile app up -d --build
+```
+
+启动后访问：
+
+- 管理端：http://localhost:8080
+- API：http://localhost:3000/api/health
+
+常用操作：
+
+```powershell
+# 重新构建镜像（改代码后）
+docker compose -f infra/local/docker-compose.yml --profile app build
+
+# 查看全部容器日志
+docker compose -f infra/local/docker-compose.yml --profile app logs -f
+
+# 停止（数据卷保留）
+docker compose -f infra/local/docker-compose.yml --profile app down
+```
+
+说明：
+
+- `--profile app` 才会启动 api 和 web；不加则只启动 PostgreSQL，方便本地开发直连数据库。
+- API 镜像启动时若配置了 `DATABASE_URL` 会自动执行 `prisma migrate deploy`；未配置时按 Mock 模式直接运行。
+- 环境变量默认读取宿主机 `.env`（同 `.env.example` 的变量名），敏感值不会进入镜像。
+- 本地 http 访问时保持 `COOKIE_SECURE=false`；配置域名和 HTTPS 后改为 `true`，否则浏览器会拒收会话 Cookie。
+- 迁移到新服务器：`git clone` 仓库后执行上面的 `up -d --build` 即可；如需保留数据，先 `docker run --rm -v tiktokcontrol_postgres:/data -v 备份目录:/backup alpine tar czf /backup/postgres.tar.gz -C /data .` 备份数据卷。
+
 ## 环境变量
 
 先从 `.env.example` 创建 `.env`。主要配置如下：
@@ -196,9 +233,26 @@ docker compose -f infra/local/docker-compose.yml stop
 | `DEV_ADMIN_USERNAME` | 本地管理员账号 | 默认 `admin` |
 | `DEV_ADMIN_PASSWORD` | 本地管理员密码 | 默认 `admin123` |
 | `SESSION_SECRET` | 会话安全配置 | 正式环境必须更换 |
+| `COOKIE_SECURE` | 会话 Cookie 是否走 HTTPS Secure | 仅 HTTPS 部署时设 `true` |
 | `DATABASE_URL` | PostgreSQL 连接串 | Docker 默认值已提供 |
 
-不要提交 `.env`、Client Secret、Access Token、Refresh Token 或用户私信内容。
+不要提交 `.env`、Client Secret、Access Token、Refresh Token 或用户私信内容。`.gitignore` 已忽略所有目录下的 `.env` 系列文件（仅保留 `.env.example`），`.dockerignore` 同样排除，敏感配置不会进入镜像。
+
+## 安全机制
+
+当前原型阶段已内置的安全防护：
+
+- **会话 Cookie**：HttpOnly + SameSite=Lax，前端无法读取；`COOKIE_SECURE=true` 时强制 HTTPS 传输
+- **登录防爆破**：同一账号 5 分钟内失败 5 次后锁定 5 分钟
+- **CORS**：仅允许 `WEB_ORIGIN` 配置的来源携带凭证
+- **nginx 安全头**：`X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: strict-origin-when-cross-origin`
+- **前端无 XSS 注入点**：不使用 `dangerouslySetInnerHTML` / `eval`，凭证不存 `localStorage`
+
+已知局限（接入真实数据前需补齐）：
+
+- 会话存内存，进程重启后失效（后续随 Prisma 持久化）
+- 无 CSRF Token，依赖 SameSite=Lax 缓解
+- `SESSION_SECRET`、`DOUYIN_TOKEN_ENCRYPTION_KEY` 已预留，正式接入 OAuth 时必须使用强随机值
 
 ## 常用命令
 
